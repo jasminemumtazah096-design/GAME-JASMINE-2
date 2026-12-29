@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Moon Catcher: Magical World Adventure</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;user-select:none;-webkit-user-select:none}
+html,body{height:100%;overflow:hidden;font-family:'Baloo 2',system-ui,sans-serif;color:#fff;background:#0a3d66}
+canvas{display:block;touch-action:none}
+button{font:800 16px 'Baloo 2',system-ui,sans-serif;border:0;border-radius:14px;padding:10px 16px;background:#ffd84d;color:#27204a;cursor:pointer;box-shadow:0 4px 0 #b98d00;touch-action:none}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #fff}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:clamp(14px,3.6vw,20px);text-shadow:0 2px 3px #000a}
+#pause{margin-left:auto;padding:4px 12px}
+#bar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#bar>*{pointer-events:auto}
+#spd{background:#1d1846cc;padding:8px 12px;border-radius:14px}
+#spd input{display:block;width:min(180px,42vw)}
+#boost{padding:20px;border-radius:50px;background:#ff8a5c;box-shadow:0 5px 0 #a8431f}
+#quote{position:fixed;left:50%;top:18%;transform:translateX(-50%);width:min(360px,88vw);background:#fff;color:#27204a;border-radius:22px;padding:10px 16px;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s}
+#ov{position:fixed;inset:0;display:flex;background:#0d0a2ccc;padding:16px;overflow:auto;text-align:center}
+#box{margin:auto;max-width:460px}
+h1{font-size:clamp(34px,10vw,56px);line-height:.95;color:#ffd84d;margin-bottom:10px}
+#box p{margin:8px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:14px 0}
+</style>
+</head>
+<body>
+<div id="hud"><span id="lv"></span><span id="moon"></span><span id="time"></span><span id="life"></span><span id="score"></span><button id="pause">Jeda</button></div>
+<div id="quote"></div>
+<div id="bar"><label id="spd">Kecepatan <b id="sv">1.0x</b><input id="speed" type="range" min="0.7" max="2.2" step="0.1" value="1"></label><button id="boost">HOLD BOOST</button></div>
+<div id="ov"><div id="box"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),R=(a,b)=>a+Math.random()*(b-a),T=THREE;
+const QUOTES_BANK=["Adab yang baik membuat ilmu mudah diterima.","Dengarkan dulu, baru bicara.","Bertanya itu tanda mau belajar.","Hormati gurumu, sayangi temanmu.","Ilmu bertambah saat dibagikan.","Ucapkan terima kasih, sekecil apa pun bantuannya.","Rendah hati membuat kita terus belajar.","Salah itu wajar, mau memperbaiki itu hebat.","Sedikit belajar setiap hari lebih baik daripada menunda.","Jujur lebih berharga daripada nilai tinggi.","Ketuk pintu sebelum masuk.","Ucapan lembut menenangkan hati.","Berani minta maaf itu mulia.","Buku yang dibaca membuka jendela dunia.","Doa dan usaha berjalan bersama.","Bantu orang tua tanpa menunggu disuruh.","Sabar adalah teman orang yang belajar.","Jaga kebersihan, hargai sekitar.","Jangan menertawakan teman yang belum bisa.","Amalkan ilmu agar bermanfaat."];
+// nama, karakter, target, waktu, kecepatan, jeda rintangan, musuh, langit, lantai, rintangan
+const L=[
+['Laut Biru','ufo',10,60,9,2.6,2,0x1479b8,0xd9c48a,'snake'],
+['Hutan Bunga','ufo',15,65,11,2.0,3,0x9fdcf5,0x5cae4a,'snake'],
+['Kampung Karang','fish',20,70,13,1.6,4,0x0f8f9e,0xeed59a,'burger'],
+['Dapur Rempah','chick',25,75,15,1.3,5,0xf3c9a0,0x9a5b3c,'pot'],
+['Pulau Awan Mesin','plane',30,85,17,1.0,6,0x6c7ee8,0xb7a5e8,'gear']];
+
+const ren=new T.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.1,200);cam.position.set(0,0,12);
+scene.add(new T.HemisphereLight(0xffffff,0x555577,.9));const sun=new T.DirectionalLight(0xffffff,.6);sun.position.set(5,8,6);scene.add(sun);
+let bx=8;const by=4.3;
+function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();bx=Math.max(2.3,Math.min(9,6.2*cam.aspect-.8))}
+addEventListener('resize',resize);resize();
+
+const mats={};const M=(c,e=0)=>mats[c+'_'+e]||(mats[c+'_'+e]=new T.MeshLambertMaterial({color:c,emissive:c,emissiveIntensity:e}));
+const G={s:new T.SphereGeometry(1,16,12),b:new T.BoxGeometry(1,1,1),c:new T.CylinderGeometry(1,1,1,16),k:new T.ConeGeometry(1,1,12),t:new T.TorusGeometry(1,.3,8,20)};
+function P(g,geo,c,x=0,y=0,z=0,sx=1,sy=sx,sz=sx,e=0){const m=new T.Mesh(G[geo],M(c,e));m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m}
+function eyes(g,x,y,z,s=.14){for(const i of[-x,x]){P(g,'s',0xffffff,i,y,z,s);P(g,'s',0x111122,i,y,z+s*.8,s*.55)}}
+const cres=new T.Shape();cres.moveTo(0,1);cres.absarc(0,0,1,Math.PI/2,Math.PI*1.5,false);cres.bezierCurveTo(-.9,-.6,-.9,.6,0,1);
+const moonGeo=new T.ExtrudeGeometry(cres,{depth:.25,bevelEnabled:true,bevelSize:.08,bevelThickness:.08});moonGeo.center();
+
+function hero(kind){const g=new T.Group(),w=[];
+ if(kind==='ufo'){P(g,'s',0xb9c4d6,0,0,0,1.1,.32,1.1);P(g,'s',0x7ff3ff,0,.3,0,.5,.45,.5,.4);eyes(g,.16,.4,.45,.1);for(let i=0;i<8;i++){const a=i*Math.PI/4;w.push(P(g,'s',i%2?0xffd84d:0xff5c8a,Math.cos(a),-.08,Math.sin(a),.13,.13,.13,.8))}}
+ if(kind==='fish'){P(g,'s',0xff9133,0,0,0,.55,.65,.95);const t=P(g,'k',0xffd04d,0,0,1.15,.5,.7,.15);t.rotation.x=-Math.PI/2;w.push(t);P(g,'k',0xffd04d,0,.72,.1,.2,.5,.4);eyes(g,.4,.2,-.6)}
+ if(kind==='chick'){P(g,'s',0xfff3d6,0,0,0,.75);P(g,'s',0xfff3d6,0,.75,-.2,.45);P(g,'k',0xffa31a,0,.7,-.72,.15,.35,.15).rotation.x=-Math.PI/2;P(g,'s',0xe63946,0,1.22,-.2,.15,.22,.25);eyes(g,.2,.86,-.55,.09);for(const i of[-1,1])w.push(P(g,'s',0xf0d9a8,i*.82,0,0,.45,.12,.4))}
+ if(kind==='plane'){P(g,'s',0xe9435c,0,0,0,.42,.42,1.25);P(g,'b',0xfff3d6,0,0,-.1,2.8,.1,.65);P(g,'b',0xfff3d6,0,.05,1,1.1,.08,.35);P(g,'b',0xffd84d,0,.45,1,.08,.65,.4);P(g,'s',0x7ff3ff,0,.33,-.35,.28,.25,.45);w.push(P(g,'b',0x333344,0,0,-1.3,1.3,.12,.05))}
+ g.userData={w,kind};return g}
+function enemy(c){const g=new T.Group();P(g,'s',c,0,0,0,1.1,.95,1);eyes(g,.4,.2,.9,.24);for(const i of[-1,1]){P(g,'k',0xffd84d,i*.6,1,0,.2,.6,.2).rotation.z=-i*.4;P(g,'s',c,i*1.2,-.2,0,.3)}return g}
+function hazard(k){const g=new T.Group(),seg=[];
+ if(k==='snake'){const c=S.lv?0x8ac926:0x2ec4b6;for(let i=0;i<7;i++){seg.push(P(g,'s',i%2?0xffd84d:c,0,0,-i*.34,.34-i*.03))}eyes(seg[0],.5,.4,.7,.35)}
+ if(k==='burger'){P(g,'s',0xd98c3a,0,.25,0,.7,.4,.7);P(g,'c',0x58b947,0,.08,0,.78,.1,.78);P(g,'c',0x6b3a1f,0,-.1,0,.7,.22,.7);P(g,'c',0xd98c3a,0,-.34,0,.68,.22,.68)}
+ if(k==='pot'){P(g,'c',0x51607a,0,0,0,.6,.75,.6);P(g,'t',0x2e3a50,0,.4,0,.6).rotation.x=Math.PI/2;P(g,'b',0x2e3a50,.95,.1,0,.8,.16,.2)}
+ if(k==='gear'){P(g,'t',0xc9873d,0,0,0,.55);P(g,'s',0x7a4a1c,0,0,0,.25);for(let i=0;i<8;i++){const a=i*Math.PI/4;P(g,'b',0xc9873d,Math.cos(a)*.8,Math.sin(a)*.8,0,.3).rotation.z=a}}
+ g.userData.seg=seg;return g}
+
+let world=new T.Group(),movers=[];scene.add(world);
+function scenery(i){scene.remove(world);world=new T.Group();scene.add(world);movers=[];
+ const C=L[i];scene.background=new T.Color(C[7]);scene.fog=new T.Fog(C[7],30,75);
+ P(world,'b',C[8],0,-8,-30,100,1,100);
+ for(let n=0;n<26;n++){const g=new T.Group(),side=n%2?1:-1;g.position.set(side*R(6,22),-7.5,R(-55,-4));
+  if(i===0){for(let k=0;k<4;k++)P(g,'k',k%2?0xff6b8b:0x2a9d5c,R(-1,1),1,R(-1,1),.3,R(2,5),.3);P(g,'s',0xf4845f,0,0,0,1.2,.7,1)}
+  if(i===1){if(n%3){P(g,'c',0x8d5a36,0,2,0,.4,4,.4);P(g,'s',0x2f8f46,0,5,0,2)}for(let k=0;k<5;k++){const x=R(-2,2),z=R(-2,2);P(g,'c',0x2f8f46,x,.5,z,.06,1,.06);P(g,'s',[0xff5c8a,0xffd84d,0xb967ff,0xffffff][k%4],x,1.1,z,.35,.25,.35)}}
+  if(i===2){const c=[0xff8fab,0xb8a1ff,0xffc86b][n%3];if(n%3===0){P(g,'s',c,0,1.5,0,2,2.6,2);P(g,'k',c,0,4.6,0,1.2,2,1.2);P(g,'s',0x27204a,0,.8,1.9,.6,.9,.2);P(g,'t',0xffffff,0,2.8,1.9,.45)}else{P(g,'s',0x8a8f9c,0,0,0,R(.5,1.4));P(g,'k',0xff6b6b,1.5,1,0,.3,3,.3)}}
+  if(i===3){const k=n%3;P(g,'b',[0x2a9d8f,0xe9ecef,0x8d5a36][k],0,k===1?3:1.5,0,3,k===1?6:3,2);if(k===0){for(const x of[-.7,.7])P(g,'t',0x222233,x,3.05,0,.5).rotation.x=Math.PI/2;P(g,'s',0xff7b00,.7,3.4,0,.3,.6,.3,.9)}else if(k===2){P(g,'c',0xc44536,-.6,3.7,0,.7,1.4,.7);P(g,'s',0xe63946,.8,3.5,0,.5)}else P(g,'b',0x666a75,1,3.5,1.1,.15,2,.15)}
+  if(i===4){g.position.y=R(-6,4);g.position.x=side*R(9,26);P(g,'k',0x7a5c99,0,-1,0,2,2.5,2).rotation.x=Math.PI;P(g,'c',0x5ccf9a,0,.4,0,2,.4,2);P(g,'c',0xfff3d6,0,2,0,.3,3,.3);const f=new T.Group();f.position.set(0,3.5,.4);for(let k=0;k<4;k++){const a=k*Math.PI/2;P(f,'b',0xffd84d,Math.cos(a),Math.sin(a),0,1.6,.3,.1).rotation.z=a}g.add(f);movers.push({o:f,t:'spin'})}
+  world.add(g)}
+ // hiasan bergerak: gelembung, kupu-kupu, asap, awan
+ for(let n=0;n<30;n++){const c=i===1?[0xff9f1c,0xff5c8a][n%2]:0xffffff;const m=P(world,'s',c,R(-18,18),R(-6,8),R(-40,-5),i===4?R(1,2):R(.1,.3));if(i===4)m.scale.y*=.4,m.position.z-=15;if(i===1)m.scale.set(.4,.05,.2);movers.push({o:m,t:i===4?'cloud':i===1?'fly':'up',p:R(0,6)})}}
+
+// audio
+let ac,beat=0;
+function tone(f,d=.12,type='sine',v=.12,to=f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
+setInterval(()=>{if(S.on)tone([262,330,392,440,392,523,440,330][beat++%8]*(1+S.lv*.06),.22,'triangle',.04)},300);
+function hello(){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('Konnichiwa! Udah siap main belum? Maen, maen!');u.lang='id-ID';u.pitch=1.4;speechSynthesis.speak(u)}catch(e){}}
+
+const S={lv:0,on:false};let player,enemies=[],items=[],bits=[],zones=[],keys={},boost=false,tx=0,ty=0,speed=1,tilt={x:0,y:0,b:0},unlocked=1,qTimer,fw=0;
+try{unlocked=Math.min(5,+localStorage.getItem('moonCatcherUnlock')||1)}catch(e){}
+
+function menu(){S.on=false;show(`<h1>Moon Catcher</h1><p><b>Konnichiwa! Udah siap main belum? MAEN MAEN</b></p><p>Tangkap bulan, hindari rintangan. Geser layar, atau pakai WASD/panah. Spasi untuk boost.</p>`,
+ L.map((l,i)=>[`${i+1}. ${l[0]}`,()=>start(i),i>=unlocked]).concat([['Putar suara sapaan',hello],['Hubungkan micro:bit',connect]]))}
+function show(html,btns){$('box').innerHTML=html+'<div class="row"></div>';for(const[t,f,off]of btns){const b=document.createElement('button');b.textContent=t;b.disabled=!!off;b.onclick=f;$('box').lastChild.append(b)}$('ov').style.display='flex'}
+function clearAll(){for(const a of[items,bits,zones]){a.forEach(o=>scene.remove(o.o));a.length=0}enemies.forEach(e=>scene.remove(e));enemies=[];fw=0}
+function start(i){ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();clearAll();scenery(i);
+ Object.assign(S,{lv:i,on:true,got:0,life:5,score:0,time:L[i][3],inv:0,mt:.5,ht:2,zt:4});
+ if(player)scene.remove(player);player=hero(L[i][1]);scene.add(player);tx=ty=0;
+ for(let n=0;n<L[i][6];n++){const e=enemy([0x9b5de5,0xf15bb5,0x3a86ff][n%3]);e.userData={x:(n/(L[i][6]-1)-.5)*22,p:n*2};scene.add(e);enemies.push(e)}
+ $('ov').style.display='none';document.activeElement.blur();hud()}
+function hud(){const C=L[S.lv];$('lv').textContent=`Level ${S.lv+1}: ${C[0]}`;$('moon').textContent=`🌙 ${S.got}/${C[2]}`;$('time').textContent=`⏱ ${Math.ceil(S.time)}`;$('life').textContent='❤️'.repeat(S.life);$('score').textContent=`Skor ${S.score}`}
+function burst(p,c,n=16){for(let i=0;i<n;i++){const o=P(scene,'s',c,p.x,p.y,p.z,.13,.13,.13,1);bits.push({o,v:new T.Vector3(R(-6,6),R(-6,6),R(-3,3)),t:R(.5,1)})}}
+function end(win){S.on=false;const n=S.lv;
+ if(win){S.score+=Math.round(S.life*200+S.time*10*speed);unlocked=Math.max(unlocked,Math.min(5,n+2));try{localStorage.setItem('moonCatcherUnlock',unlocked)}catch(e){}[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.25),i*130));if(n===4)fw=8}
+ hud();setTimeout(()=>show(`<h1>${win?(n===4?'Kamu juara!':'LEVEL CLEAR'):'Coba lagi, yuk'}</h1><p>Skor ${S.score}. Bulan ${S.got} dari ${L[n][2]}.</p>`,
+ [win&&n<4?['Level berikutnya',()=>start(n+1)]:['Main lagi',()=>start(n)],['Menu',()=>{clearAll();menu()}]]),win&&n===4?3000:200)}
+function hit(){if(S.inv>0||!S.on)return;S.inv=1.6;S.life--;burst(player.position,0xff3355,22);tone(220,.35,'sawtooth',.15,60);hud();if(S.life<1)end(false)}
+function collect(){S.got++;S.score+=Math.round(100*speed*(boost?1.5:1));burst(player.position,0xffe66d);tone(700,.18,'sine',.15,1400);
+ $('quote').textContent=QUOTES_BANK[(S.got-1+S.lv*4)%20];$('quote').style.opacity=.94;clearTimeout(qTimer);qTimer=setTimeout(()=>$('quote').style.opacity=0,2200);hud();if(S.got>=L[S.lv][2])end(true)}
+
+function update(dt,t){const C=L[S.lv],boosting=boost||keys[' ']||keys.shift||tilt.b,sp=speed*(boosting?1.6:1),v=9*sp*dt;
+ const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+tilt.x,dy=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)+tilt.y;
+ tx=T.MathUtils.clamp(tx+dx*v,-bx,bx);ty=T.MathUtils.clamp(ty+dy*v,-by,by);
+ const p=player.position,ox=p.x,oy=p.y;p.x+=(tx-p.x)*Math.min(1,dt*12);p.y+=(ty-p.y)*Math.min(1,dt*12);
+ player.rotation.z=(ox-p.x)*2;player.rotation.x=(p.y-oy)*1.5+(C[1]==='ufo'?.25:0);
+ S.time-=dt;S.inv-=dt;player.visible=S.inv<=0||Math.floor(t*12)%2>0;
+ if(boosting&&Math.random()<.5)burst(p,0x7ff3ff,1);
+ if((S.mt-=dt*sp)<0){S.mt=S.lv<2?1.8:1.4;const o=new T.Group();o.add(new T.Mesh(moonGeo,M(0xffe66d,.7)));o.scale.setScalar(.65);o.position.set(R(-bx,bx)*.9,R(-by,by)*.85,-30);scene.add(o);items.push({o,moon:true,v:new T.Vector3(0,0,C[4]*.8)})}
+ if((S.ht-=dt*sp)<0){S.ht=C[5]*R(.8,1.2);const e=enemies[Math.floor(R(0,enemies.length))],o=hazard(C[9]);e.userData.throw=.4;
+  if(S.lv>1&&Math.random()<.3)o.position.set((Math.random()<.5?-1:1)*(bx+8),R(-by,by),-7);else o.position.copy(e.position);
+  const jit=S.lv?1:2;const aim=new T.Vector3(p.x+R(-jit,jit),p.y+R(-jit,jit),0);
+  const vel=aim.sub(o.position).normalize().multiplyScalar(C[4]);o.lookAt(o.position.clone().add(vel));scene.add(o);items.push({o,v:vel,p:R(0,6)});tone(300,.15,'square',.04,150)}
+ if(S.lv>2&&(S.zt-=dt*sp)<0){const laser=S.lv===4&&Math.random()<.65;S.zt=laser?3.5:4.5;
+  const o=new T.Mesh(laser?G.b:G.s,new T.MeshBasicMaterial({color:laser?0xff2266:0xff7b00,transparent:true}));const x=laser?0:R(-bx,bx),y=R(-by+1,by-1);o.position.set(x,y,0);scene.add(o);zones.push({o,laser,t:0})}
+ for(let i=zones.length;i--;){const z=zones[i];z.t+=dt*sp;const live=z.t>1.3;
+  // 1,3 detik peringatan berkedip, lalu aktif
+  z.o.material.opacity=live?.85:.25+.2*Math.sin(t*20);
+  if(z.laser)z.o.scale.set(40,live?.3:.06,.1);else z.o.scale.setScalar(live?1.5+Math.sin(t*25)*.12:1.5),z.o.scale.z=.1;
+  if(live&&(z.laser?Math.abs(p.y-z.o.position.y)<.55:Math.hypot(p.x-z.o.position.x,p.y-z.o.position.y)<1.8))hit();
+  if(z.t>2.6){scene.remove(z.o);z.o.material.dispose();zones.splice(i,1)}}
+ for(let i=items.length;i--;){const m=items[i],o=m.o;if(!o)continue;o.position.addScaledVector(m.v,dt*sp);
+  if(m.moon)o.rotation.y+=dt*3;else{
+   if(S.lv>0)o.position.x+=Math.sin(t*5+m.p)*dt*sp*(S.lv>3?3:1.6);
+   if(C[9]==='snake'){o.userData.seg.forEach((s,k)=>s.position.x=Math.sin(t*10-k*.8)*.25);o.rotation.z+=dt*3}
+   else if(C[9]==='gear')o.rotation.z+=dt*9;else o.rotation.x+=dt*5,o.rotation.y+=dt*2}
+  const d=Math.hypot(o.position.x-p.x,o.position.y-p.y),near=Math.abs(o.position.z)<.8;
+  if(near&&d<(m.moon?1.35:1.05)){scene.remove(o);items.splice(i,1);m.moon?collect():hit();if(!S.on)return}
+  else if(o.position.z>9||Math.abs(o.position.x)>40){scene.remove(o);items.splice(i,1)}}
+ if(S.time<=0&&S.on){S.time=0;end(false)}hud()}
+
+let last=0;
+function loop(ms){requestAnimationFrame(loop);const t=ms/1000,dt=Math.min(.05,t-last);last=t;
+ if(S.on&&!S.paused)update(dt,t);
+ if(!S.paused){
+  if(player){const u=player.userData;player.position.z=Math.sin(t*3)*.1;
+   u.w.forEach((w,i)=>{if(u.kind==='fish')w.rotation.z=Math.sin(t*12)*.4,w.position.x=Math.sin(t*12)*.2;if(u.kind==='chick')w.rotation.z=Math.sin(t*16+(i?Math.PI:0))*.7;if(u.kind==='plane')w.rotation.z+=dt*30;if(u.kind==='ufo')w.scale.setScalar(.1+.05*Math.sin(t*8+i))})}
+  enemies.forEach(e=>{const u=e.userData,k=1+S.lv*.3;u.throw=Math.max(0,(u.throw||0)-dt);e.position.set(u.x*Math.min(1,bx/8)+Math.sin(t*k+u.p)*(1+S.lv*.5),3+Math.sin(t*2*k+u.p)*(1+S.lv*.4),-28);e.scale.setScalar(1+u.throw)});
+  for(const m of movers){const o=m.o;if(m.t==='spin')o.rotation.z+=dt*2;else if(m.t==='up'){o.position.y+=dt*1.5;if(o.position.y>9)o.position.y=-7}else if(m.t==='cloud'){o.position.x+=dt;if(o.position.x>30)o.position.x=-30}else{o.position.x+=Math.sin(t+m.p)*dt*2;o.position.y+=Math.cos(t*2+m.p)*dt;o.rotation.z=Math.sin(t*15+m.p)*.7}}
+  if(fw>0){fw-=dt;if(Math.random()<.08){burst(new T.Vector3(R(-bx,bx),R(0,by),-3),[0xff5c8a,0xffd84d,0x7ff3ff,0x9dff70][Math.floor(R(0,4))],36);tone(R(300,900),.3,'square',.05,80)}}
+  for(let i=bits.length;i--;){const b=bits[i];b.t-=dt;b.o.position.addScaledVector(b.v,dt);b.v.y-=5*dt;if(b.t<0){scene.remove(b.o);bits.splice(i,1)}}}
+ ren.render(scene,cam)}
+
+// kontrol
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k===' '||k.startsWith('arrow'))e.preventDefault();keys[k]=true});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let drag=null;const cv=ren.domElement;
+cv.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag||e.pointerId!==drag.id||!S.on||S.paused)return;const k=15/innerHeight;tx=T.MathUtils.clamp(tx+(e.clientX-drag.x)*k,-bx,bx);ty=T.MathUtils.clamp(ty-(e.clientY-drag.y)*k,-by,by);drag.x=e.clientX;drag.y=e.clientY};
+cv.onpointerup=cv.onpointercancel=e=>{if(drag&&e.pointerId===drag.id)drag=null};
+const B=$('boost');B.onpointerdown=e=>{B.setPointerCapture(e.pointerId);boost=true};B.onpointerup=B.onpointercancel=B.onlostpointercapture=()=>boost=false;B.oncontextmenu=e=>e.preventDefault();
+$('speed').oninput=e=>{speed=+e.target.value;$('sv').textContent=speed.toFixed(1)+'x'};
+$('speed').onchange=e=>e.target.blur();
+function setPause(v){S.paused=v;$('pause').textContent=v?'Lanjut':'Jeda'}
+$('pause').onclick=e=>{if(S.on)setPause(!S.paused);e.target.blur()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.on)setPause(true);keys={};boost=false});
+
+// micro:bit V2: tiap baris "x,y,tombol"
+async function connect(){if(!navigator.serial){alert('Web Serial hanya ada di Chrome atau Edge desktop.');return}
+ try{const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x0d28}]});await port.open({baudRate:115200});
+  const reader=port.readable.getReader(),dec=new TextDecoder();let buf='';alert('micro:bit terhubung.');
+  try{for(;;){const{value,done}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+   for(const l of lines){const[x,y,b]=l.trim().split(',').map(Number);if(!isFinite(x)||!isFinite(y))continue;const f=n=>Math.abs(n)<150?0:Math.max(-1,Math.min(1,n/600));tilt={x:f(x),y:-f(y),b:b===1}}}}
+  finally{tilt={x:0,y:0,b:0};reader.releaseLock()}
+ }catch(e){alert('micro:bit tidak terhubung: '+e.message)}}
+
+scenery(0);player=hero('ufo');scene.add(player);menu();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
